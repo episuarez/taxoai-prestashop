@@ -1,0 +1,51 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.1'
+          extensions: curl, json
+          coverage: none
+
+      - name: Install dependencies
+        run: composer install --prefer-dist --no-progress
+
+      - name: Run tests
+        run: composer test
+
+  release:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get version from tag
+        id: version
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Build module zip
+        run: |
+          mkdir -p build/taxoai
+          cp -r classes controllers sql views translations upgrade config.xml index.php taxoai.php build/taxoai/
+          # Include index.php security files in all directories
+          find build/taxoai -type d -exec cp index.php {} \;
+          cd build && zip -r ../taxoai-${{ steps.version.outputs.version }}.zip taxoai/
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: taxoai-${{ steps.version.outputs.version }}.zip
+          generate_release_notes: true

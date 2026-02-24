@@ -1,0 +1,20 @@
+CREATE TABLE IF NOT EXISTS `PREFIX_taxoai_product_analysis` (
+  `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  `id_product` INT UNSIGNED NOT NULL,
+  `id_lang` INT UNSIGNED NOT NULL DEFAULT 1,
+  `google_category` VARCHAR(512) DEFAULT NULL,
+  `google_category_id` INT UNSIGNED DEFAULT NULL,
+  `confidence` FLOAT DEFAULT NULL,
+  `seo_title` VARCHAR(255) DEFAULT NULL,
+  `meta_title` VARCHAR(255) DEFAULT NULL,
+  `meta_description` TEXT DEFAULT NULL,
+  `optimized_description` TEXT DEFAULT NULL,
+  `keywords` TEXT DEFAULT NULL,
+  `tags` TEXT DEFAULT NULL,
+  `attributes` TEXT DEFAULT NULL,
+  `image_analysis` TEXT DEFAULT NULL,
+  `raw_response` TEXT DEFAULT NULL,
+  `analyzed_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY `idx_product_lang` (`id_product`, `id_lang`),
+  KEY `idx_product` (`id_product`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

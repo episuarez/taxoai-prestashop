@@ -1,0 +1,23 @@
+{
+    "name": "taxoai/prestashop-taxoai",
+    "description": "TaxoAI PrestaShop module - Automatic product categorization and SEO content generation",
+    "type": "prestashop-module",
+    "license": "MIT",
+    "authors": [
+        {
+            "name": "TaxoAI",
+            "email": "dev@taxoai.dev"
+        }
+    ],
+    "autoload": {
+        "psr-4": {
+            "TaxoAI\\": "classes/"
+        }
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^9.0"
+    },
+    "scripts": {
+        "test": "phpunit --configuration tests/phpunit.xml"
+    }
+}
