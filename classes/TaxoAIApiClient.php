@@ -108,14 +108,18 @@ class TaxoAIApiClient
     }
 
     /**
-     * Make an HTTP request to the TaxoAI API
+     * Make an HTTP request to the TaxoAI API with exponential backoff retry.
      *
-     * @param string $method HTTP method (GET, POST)
-     * @param string $endpoint API endpoint path
-     * @param array|null $body Request body for POST requests
+     * Retries on 429 (rate limit), 5xx (server errors), and cURL errors up to
+     * $maxTries times. Delays: 1s → 2s → 4s between attempts.
+     *
+     * @param string $method    HTTP method (GET, POST)
+     * @param string $endpoint  API endpoint path
+     * @param array|null $body  Request body for POST requests
+     * @param int $maxTries     Maximum number of attempts (default 3)
      * @return array|false Decoded response or false on failure
      */
-    protected static function makeRequest($method, $endpoint, $body = null)
+    protected static function makeRequest($method, $endpoint, $body = null, $maxTries = 3)
     {
         $apiKey = Configuration::get('TAXOAI_API_KEY');
 
@@ -132,88 +136,114 @@ class TaxoAIApiClient
             'User-Agent: TaxoAI-PrestaShop/1.0.0',
         );
 
-        $ch = curl_init();
-
-        curl_setopt($ch, CURLOPT_URL, $url);
-        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-        curl_setopt($ch, CURLOPT_TIMEOUT, self::TIMEOUT);
-        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
-        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
-        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
-
-        if ($method === 'POST') {
-            curl_setopt($ch, CURLOPT_POST, true);
-            if ($body !== null) {
-                $jsonBody = json_encode($body);
-                curl_setopt($ch, CURLOPT_POSTFIELDS, $jsonBody);
-                $headers[] = 'Content-Type: application/json';
-                $headers[] = 'Content-Length: ' . strlen($jsonBody);
-            }
+        $jsonBody = null;
+        if ($method === 'POST' && $body !== null) {
+            $jsonBody = json_encode($body);
         }
 
-        curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
+        $attempt = 0;
+        $delay   = 1; // seconds
 
-        $response = curl_exec($ch);
-        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $curlError = curl_error($ch);
-        $curlErrno = curl_errno($ch);
+        while ($attempt < $maxTries) {
+            $attempt++;
 
-        curl_close($ch);
+            $ch = curl_init();
 
-        // Handle cURL errors
-        if ($curlErrno !== 0) {
-            if ($curlErrno === CURLE_OPERATION_TIMEDOUT || $curlErrno === CURLE_OPERATION_TIMEOUTED) {
-                self::logError('API request timed out: ' . $curlError);
-            } else {
-                self::logError('cURL error (' . $curlErrno . '): ' . $curlError);
+            curl_setopt($ch, CURLOPT_URL, $url);
+            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+            curl_setopt($ch, CURLOPT_TIMEOUT, self::TIMEOUT);
+            curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
+            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+
+            $requestHeaders = $headers;
+            if ($method === 'POST') {
+                curl_setopt($ch, CURLOPT_POST, true);
+                if ($jsonBody !== null) {
+                    curl_setopt($ch, CURLOPT_POSTFIELDS, $jsonBody);
+                    $requestHeaders[] = 'Content-Type: application/json';
+                    $requestHeaders[] = 'Content-Length: ' . strlen($jsonBody);
+                }
             }
-            return false;
-        }
 
-        // Handle HTTP error codes
-        if ($httpCode < 200 || $httpCode >= 300) {
-            $errorMessage = 'API returned HTTP ' . $httpCode;
+            curl_setopt($ch, CURLOPT_HTTPHEADER, $requestHeaders);
 
+            $response  = curl_exec($ch);
+            $httpCode  = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $curlError = curl_error($ch);
+            $curlErrno = curl_errno($ch);
+
+            curl_close($ch);
+
+            // Retry on cURL transient errors
+            if ($curlErrno !== 0) {
+                if ($attempt < $maxTries) {
+                    sleep($delay);
+                    $delay *= 2;
+                    continue;
+                }
+                if ($curlErrno === CURLE_OPERATION_TIMEDOUT || $curlErrno === CURLE_OPERATION_TIMEOUTED) {
+                    self::logError('API request timed out after ' . $attempt . ' attempts: ' . $curlError);
+                } else {
+                    self::logError('cURL error (' . $curlErrno . ') after ' . $attempt . ' attempts: ' . $curlError);
+                }
+                return false;
+            }
+
+            // Retry on 429 or 5xx
+            if (($httpCode === 429 || $httpCode >= 500) && $attempt < $maxTries) {
+                sleep(min($delay, 10)); // cap at 10s for UX
+                $delay *= 2;
+                continue;
+            }
+
+            // Handle HTTP error codes
+            if ($httpCode < 200 || $httpCode >= 300) {
+                $errorMessage = 'API returned HTTP ' . $httpCode;
+
+                $decoded = json_decode($response, true);
+                if ($decoded && isset($decoded['error'])) {
+                    $errorMessage .= ': ' . $decoded['error'];
+                } elseif ($decoded && isset($decoded['message'])) {
+                    $errorMessage .= ': ' . $decoded['message'];
+                }
+
+                switch ($httpCode) {
+                    case 401:
+                        $errorMessage = 'Invalid API key (HTTP 401)';
+                        break;
+                    case 403:
+                        $errorMessage = 'API access forbidden (HTTP 403)';
+                        break;
+                    case 429:
+                        $errorMessage = 'API rate limit exceeded (HTTP 429). Please try again later.';
+                        break;
+                    case 500:
+                        $errorMessage = 'TaxoAI server error (HTTP 500). Please try again later.';
+                        break;
+                    case 502:
+                    case 503:
+                    case 504:
+                        $errorMessage = 'TaxoAI service temporarily unavailable (HTTP ' . $httpCode . ')';
+                        break;
+                }
+
+                self::logError($errorMessage);
+                return false;
+            }
+
+            // Decode JSON response
             $decoded = json_decode($response, true);
-            if ($decoded && isset($decoded['error'])) {
-                $errorMessage .= ': ' . $decoded['error'];
-            } elseif ($decoded && isset($decoded['message'])) {
-                $errorMessage .= ': ' . $decoded['message'];
+
+            if ($decoded === null && json_last_error() !== JSON_ERROR_NONE) {
+                self::logError('Failed to decode API response: ' . json_last_error_msg());
+                return false;
             }
 
-            switch ($httpCode) {
-                case 401:
-                    $errorMessage = 'Invalid API key (HTTP 401)';
-                    break;
-                case 403:
-                    $errorMessage = 'API access forbidden (HTTP 403)';
-                    break;
-                case 429:
-                    $errorMessage = 'API rate limit exceeded (HTTP 429). Please try again later.';
-                    break;
-                case 500:
-                    $errorMessage = 'TaxoAI server error (HTTP 500). Please try again later.';
-                    break;
-                case 502:
-                case 503:
-                case 504:
-                    $errorMessage = 'TaxoAI service temporarily unavailable (HTTP ' . $httpCode . ')';
-                    break;
-            }
-
-            self::logError($errorMessage);
-            return false;
+            return $decoded;
         }
 
-        // Decode JSON response
-        $decoded = json_decode($response, true);
-
-        if ($decoded === null && json_last_error() !== JSON_ERROR_NONE) {
-            self::logError('Failed to decode API response: ' . json_last_error_msg());
-            return false;
-        }
-
-        return $decoded;
+        return false;
     }
 
     /**
