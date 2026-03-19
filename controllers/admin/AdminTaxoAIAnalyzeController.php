@@ -304,7 +304,7 @@ class AdminTaxoAIAnalyzeController extends ModuleAdminController
         }
 
         // If job is complete, process results
-        if (isset($result['status']) && $result['status'] === 'completed' && !empty($result['result'])) {
+        if (isset($result['status']) && $result['status'] === 'done' && !empty($result['result'])) {
             $langId = (int) Tools::getValue('id_lang', Configuration::get('PS_LANG_DEFAULT'));
             $summary = $bulkAnalyzer->processBatchResults($result['result'], $langId);
             $result['processing_summary'] = $summary;
