@@ -34,11 +34,6 @@ class TaxoAIUsageTracker
     {
         $usage = self::getUsage();
 
-        if ($usage === false) {
-            // Fallback to local counter when API is unreachable
-            return self::canAnalyzeFallback();
-        }
-
         $tier = isset($usage['tier']) ? $usage['tier'] : 'free';
         $used = isset($usage['products_used_this_month']) ? (int) $usage['products_used_this_month'] : 0;
         $limit = isset($usage['products_limit']) ? (int) $usage['products_limit'] : self::FREE_TIER_LIMIT;

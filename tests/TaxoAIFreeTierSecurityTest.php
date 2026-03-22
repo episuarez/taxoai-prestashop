@@ -100,8 +100,8 @@ class TaxoAIFreeTierSecurityTest extends TestCase
         $cachedData = array(
             'tier' => 'pro',
             'products_used_this_month' => 500,
-            'products_limit' => 1000,
-            'percentage_used' => 50.0,
+            'products_limit' => 10000,
+            'percentage_used' => 5.0,
         );
 
         Configuration::updateValue('TAXOAI_CACHED_USAGE', json_encode($cachedData));
@@ -112,17 +112,17 @@ class TaxoAIFreeTierSecurityTest extends TestCase
         $this->assertTrue($canAnalyze);
     }
 
-    public function test_enterprise_tier_always_allowed()
+    public function test_agency_tier_always_allowed()
     {
         $cachedData = array(
-            'tier' => 'enterprise',
+            'tier' => 'agency',
             'products_used_this_month' => 9999,
-            'products_limit' => 99999,
-            'percentage_used' => 10.0,
+            'products_limit' => 40000,
+            'percentage_used' => 25.0,
         );
 
         Configuration::updateValue('TAXOAI_CACHED_USAGE', json_encode($cachedData));
-        Configuration::updateValue('TAXOAI_CACHED_TIER', 'enterprise');
+        Configuration::updateValue('TAXOAI_CACHED_TIER', 'agency');
         Configuration::updateValue('TAXOAI_CACHED_AT', (string) time());
 
         $canAnalyze = TaxoAIUsageTracker::canAnalyze();
